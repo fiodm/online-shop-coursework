@@ -18,5 +18,14 @@ services:
       timeout: 5s
       retries: 5
 
+  app:
+    build: .
+    container_name: online-shop-app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://shop_user:shop_password@db:5432/online_shop?schema=public
+
 volumes:
   postgres_data:
