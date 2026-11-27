@@ -52,3 +52,53 @@ test("У покупця є замовлення", async () => {
 
     assert.ok(orders.length >= 1);
 });
+
+test("У базі даних є категорії товарів", async () => {
+    const categories = await prisma.category.findMany();
+
+    assert.ok(categories.length >= 2);
+});
+
+test("Ціни та залишки товарів не можуть бути від'ємними", async () => {
+    const products = await prisma.product.findMany();
+
+    assert.ok(products.length > 0);
+
+    for (const product of products) {
+        assert.ok(Number(product.price) >= 0);
+        assert.ok(product.stock >= 0);
+    }
+});
+
+test("Кожен товар має існуючу категорію", async () => {
+    const products = await prisma.product.findMany({
+        include: {
+            category: true,
+        },
+    });
+
+    assert.ok(products.length > 0);
+
+    for (const product of products) {
+        assert.ok(product.category);
+        assert.ok(product.category.name);
+    }
+});
+
+test("Позиції замовлень мають правильні зв'язки", async () => {
+    const items = await prisma.orderItem.findMany({
+        include: {
+            order: true,
+            product: true,
+        },
+    });
+
+    assert.ok(items.length > 0);
+
+    for (const item of items) {
+        assert.ok(item.order);
+        assert.ok(item.product);
+        assert.ok(item.quantity > 0);
+        assert.ok(Number(item.unitPrice) >= 0);
+    }
+});
