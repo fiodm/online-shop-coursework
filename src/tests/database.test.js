@@ -102,3 +102,116 @@ test("Позиції замовлень мають правильні зв'яз�
         assert.ok(Number(item.unitPrice) >= 0);
     }
 });
+test("CRUD: створення, читання, оновлення та видалення товару", async () => {
+    const category = await prisma.category.findFirst();
+    assert.ok(category);
+
+    const productName = `Тестовий товар ${Date.now()}`;
+
+    try {
+        const created = await prisma.product.create({
+            data: {
+                name: productName,
+                price: "123.45",
+                stock: 10,
+                categoryId: category.id,
+            },
+        });
+
+        const found = await prisma.product.findUnique({
+            where: { id: created.id },
+        });
+        assert.equal(found.name, productName);
+
+        const updated = await prisma.product.update({
+            where: { id: created.id },
+            data: { price: "150.00", stock: 5 },
+        });
+        assert.equal(Number(updated.price), 150);
+        assert.equal(updated.stock, 5);
+
+        await prisma.product.delete({
+            where: { id: created.id },
+        });
+
+        const deleted = await prisma.product.findUnique({
+            where: { id: created.id },
+        });
+        assert.equal(deleted, null);
+    } finally {
+        await prisma.product.deleteMany({
+            where: { name: productName },
+        });
+    }
+});
+
+test("База даних забороняє від'ємну ціну товару", async () => {
+    const category = await prisma.category.findFirst();
+    assert.ok(category);
+
+    await assert.rejects(
+        prisma.product.create({
+            data: {
+                name: `Некоректний товар ${Date.now()}`,
+                price: "-100.00",
+                stock: 5,
+                categoryId: category.id,
+            },
+        })
+    );
+});
+
+test("ROLLBACK скасовує зміни під час помилки транзакції", async () => {
+    const category = await prisma.category.findFirst();
+    assert.ok(category);
+
+    const productName = `Rollback товар ${Date.now()}`;
+
+    await assert.rejects(
+        prisma.$transaction(async (tx) => {
+            await tx.product.create({
+                data: {
+                    name: productName,
+                    price: "100.00",
+                    stock: 10,
+                    categoryId: category.id,
+                },
+            });
+
+            throw new Error("Тестова помилка для ROLLBACK");
+        })
+    );
+
+    const product = await prisma.product.findFirst({
+        where: { name: productName },
+    });
+
+    assert.equal(product, null);
+});
+
+test("Аналітичний SQL-запит повертає продажі товарів", async () => {
+    const sales = await prisma.$queryRaw`
+        SELECT
+            p.id,
+            p.name,
+            COALESCE(SUM(oi.quantity), 0)::INTEGER AS total_sold,
+            COALESCE(
+                SUM(oi.quantity * oi."unitPrice"),
+                0
+            )::DECIMAL(12, 2) AS revenue
+        FROM "Product" p
+        LEFT JOIN "OrderItem" oi
+            ON p.id = oi."productId"
+        GROUP BY p.id, p.name
+        ORDER BY revenue DESC NULLS LAST;
+    `;
+
+    assert.ok(sales.length > 0);
+
+    for (const item of sales) {
+        assert.ok(item.id);
+        assert.ok(item.name);
+        assert.ok(item.total_sold >= 0);
+        assert.ok(Number(item.revenue) >= 0);
+    }
+});
