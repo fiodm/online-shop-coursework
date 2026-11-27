@@ -11,9 +11,13 @@ async function getProductSales() {
             p.id,
             p.name,
             COALESCE(SUM(oi.quantity), 0)::INTEGER AS total_sold,
-COALESCE(SUM(oi.quantity * oi."unitPrice"), 0)::DECIMAL(12, 2) AS revenue
+            COALESCE(
+                SUM(oi.quantity * oi."unitPrice"),
+                0
+            )::DECIMAL(12, 2) AS revenue
         FROM "Product" p
-        LEFT JOIN "OrderItem" oi ON p.id = oi."productId"
+        LEFT JOIN "OrderItem" oi
+            ON p.id = oi."productId"
         GROUP BY p.id, p.name
         ORDER BY revenue DESC NULLS LAST;
     `;
@@ -41,9 +45,12 @@ async function getCategoryAnalytics() {
                 SUM(oi.quantity)::INTEGER AS units_sold,
                 SUM(oi.quantity * oi."unitPrice")::DECIMAL(12, 2) AS revenue
             FROM "Category" c
-            JOIN "Product" p ON p."categoryId" = c.id
-            JOIN "OrderItem" oi ON oi."productId" = p.id
-            JOIN "Order" o ON o.id = oi."orderId"
+            JOIN "Product" p
+                ON p."categoryId" = c.id
+            JOIN "OrderItem" oi
+                ON oi."productId" = p.id
+            JOIN "Order" o
+                ON o.id = oi."orderId"
             GROUP BY c.id, c.name
             HAVING SUM(oi.quantity) > 0
         )
@@ -66,6 +73,75 @@ async function getCategoryAnalytics() {
             orders: item.orders_count,
             unitsSold: item.units_sold,
             revenue: item.revenue.toString(),
+        }))
+    );
+}
+
+async function getProductsPage() {
+    console.log("\n6. Вибірка товарів за ціною:");
+
+    const minPrice = 2000;
+    const maxPrice = 30000;
+    const page = 1;
+    const pageSize = 2;
+    const offset = (page - 1) * pageSize;
+
+    const products = await prisma.$queryRaw`
+        SELECT
+            p.id,
+            p.name,
+            p.price,
+            c.name AS category
+        FROM "Product" p
+        JOIN "Category" c
+            ON c.id = p."categoryId"
+        WHERE p.price BETWEEN ${minPrice} AND ${maxPrice}
+        ORDER BY p.price DESC
+        LIMIT ${pageSize}
+        OFFSET ${offset};
+    `;
+
+    console.table(
+        products.map((product) => ({
+            id: product.id,
+            name: product.name,
+            price: product.price.toString(),
+            category: product.category,
+        }))
+    );
+}
+
+async function getCustomerOrdersPage() {
+    console.log("\n7. Вибірка замовлень покупця:");
+
+    const email = "test@example.com";
+    const status = "PROCESSING";
+    const page = 1;
+    const pageSize = 2;
+    const offset = (page - 1) * pageSize;
+
+    const orders = await prisma.$queryRaw`
+        SELECT
+            o.id,
+            o."createdAt",
+            o.status,
+            c.name AS customer
+        FROM "Order" o
+        JOIN "Customer" c
+            ON c.id = o."customerId"
+        WHERE c.email = ${email}
+          AND o.status = ${status}::"OrderStatus"
+        ORDER BY o."createdAt" DESC
+        LIMIT ${pageSize}
+        OFFSET ${offset};
+    `;
+
+    console.table(
+        orders.map((order) => ({
+            id: order.id,
+            date: order.createdAt.toLocaleString("uk-UA"),
+            status: order.status,
+            customer: order.customer,
         }))
     );
 }
@@ -132,6 +208,8 @@ async function main() {
 
     await getProductSales();
     await getCategoryAnalytics();
+    await getProductsPage();
+    await getCustomerOrdersPage();
 }
 
 main()
