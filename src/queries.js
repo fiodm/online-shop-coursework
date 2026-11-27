@@ -28,6 +28,48 @@ COALESCE(SUM(oi.quantity * oi."unitPrice"), 0)::DECIMAL(12, 2) AS revenue
     );
 }
 
+async function getCategoryAnalytics() {
+    console.log("\n5. Аналітика продажів за категоріями:");
+
+    const analytics = await prisma.$queryRaw`
+        WITH category_sales AS (
+            SELECT
+                c.id AS category_id,
+                c.name AS category_name,
+                COUNT(DISTINCT p.id)::INTEGER AS products_sold,
+                COUNT(DISTINCT o.id)::INTEGER AS orders_count,
+                SUM(oi.quantity)::INTEGER AS units_sold,
+                SUM(oi.quantity * oi."unitPrice")::DECIMAL(12, 2) AS revenue
+            FROM "Category" c
+            JOIN "Product" p ON p."categoryId" = c.id
+            JOIN "OrderItem" oi ON oi."productId" = p.id
+            JOIN "Order" o ON o.id = oi."orderId"
+            GROUP BY c.id, c.name
+            HAVING SUM(oi.quantity) > 0
+        )
+        SELECT
+            category_id,
+            category_name,
+            products_sold,
+            orders_count,
+            units_sold,
+            revenue
+        FROM category_sales
+        WHERE revenue > 0
+        ORDER BY revenue DESC;
+    `;
+
+    console.table(
+        analytics.map((item) => ({
+            category: item.category_name,
+            products: item.products_sold,
+            orders: item.orders_count,
+            unitsSold: item.units_sold,
+            revenue: item.revenue.toString(),
+        }))
+    );
+}
+
 async function main() {
     console.log("\n1. Усі товари:");
 
@@ -89,6 +131,7 @@ async function main() {
     console.table(totals);
 
     await getProductSales();
+    await getCategoryAnalytics();
 }
 
 main()
