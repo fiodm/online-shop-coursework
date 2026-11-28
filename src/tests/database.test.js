@@ -215,3 +215,130 @@ test("Аналітичний SQL-запит повертає продажі то
         assert.ok(Number(item.revenue) >= 0);
     }
 });
+test("Аналітичний SQL-запит повертає продажі за категоріями", async () => {
+    const analytics = await prisma.$queryRaw`
+        WITH category_sales AS (
+            SELECT
+                c.id AS category_id,
+                c.name AS category_name,
+                COUNT(DISTINCT p.id)::INTEGER AS products_sold,
+                COUNT(DISTINCT o.id)::INTEGER AS orders_count,
+                SUM(oi.quantity)::INTEGER AS units_sold,
+                SUM(oi.quantity * oi."unitPrice")::DECIMAL(12, 2) AS revenue
+            FROM "Category" c
+            JOIN "Product" p
+                ON p."categoryId" = c.id
+            JOIN "OrderItem" oi
+                ON oi."productId" = p.id
+            JOIN "Order" o
+                ON o.id = oi."orderId"
+            GROUP BY c.id, c.name
+            HAVING SUM(oi.quantity) > 0
+        )
+        SELECT
+            category_id,
+            category_name,
+            products_sold,
+            orders_count,
+            units_sold,
+            revenue
+        FROM category_sales
+        WHERE revenue > 0
+        ORDER BY revenue DESC;
+    `;
+
+    assert.ok(analytics.length > 0);
+
+    for (const item of analytics) {
+        assert.ok(item.category_id);
+        assert.ok(item.category_name);
+        assert.ok(item.products_sold > 0);
+        assert.ok(item.orders_count > 0);
+        assert.ok(item.units_sold > 0);
+        assert.ok(Number(item.revenue) > 0);
+    }
+
+    for (let i = 1; i < analytics.length; i++) {
+        assert.ok(
+            Number(analytics[i - 1].revenue) >= Number(analytics[i].revenue)
+        );
+    }
+});
+
+test("Фільтрація товарів за ціною та пагінація працюють правильно", async () => {
+    const minPrice = 2000;
+    const maxPrice = 30000;
+    const pageSize = 2;
+    const page = 1;
+    const offset = (page - 1) * pageSize;
+
+    const products = await prisma.$queryRaw`
+        SELECT
+            p.id,
+            p.name,
+            p.price,
+            c.name AS category
+        FROM "Product" p
+        JOIN "Category" c
+            ON c.id = p."categoryId"
+        WHERE p.price BETWEEN ${minPrice} AND ${maxPrice}
+        ORDER BY p.price DESC
+        LIMIT ${pageSize}
+        OFFSET ${offset};
+    `;
+
+    assert.ok(products.length > 0, "Має бути хоча б один товар у заданому ціновому діапазоні");
+    assert.ok(products.length <= pageSize);
+
+    for (const product of products) {
+        assert.ok(Number(product.price) >= minPrice);
+        assert.ok(Number(product.price) <= maxPrice);
+        assert.ok(product.name);
+        assert.ok(product.category);
+    }
+
+    for (let i = 1; i < products.length; i++) {
+        assert.ok(
+            Number(products[i - 1].price) >= Number(products[i].price)
+        );
+    }
+});
+
+test("Фільтрація замовлень покупця за статусом і пагінація працюють правильно", async () => {
+    const email = "test@example.com";
+    const status = "PROCESSING";
+    const pageSize = 2;
+    const page = 1;
+    const offset = (page - 1) * pageSize;
+
+    const orders = await prisma.$queryRaw`
+        SELECT
+            o.id,
+            o."createdAt",
+            o.status,
+            c.email AS customer_email
+        FROM "Order" o
+        JOIN "Customer" c
+            ON c.id = o."customerId"
+        WHERE c.email = ${email}
+          AND o.status = ${status}::"OrderStatus"
+        ORDER BY o."createdAt" DESC
+        LIMIT ${pageSize}
+        OFFSET ${offset};
+    `;
+
+    assert.ok(orders.length > 0, "Має бути хоча б одне замовлення зі статусом PROCESSING");
+    assert.ok(orders.length <= pageSize);
+
+    for (const order of orders) {
+        assert.equal(order.customer_email, email);
+        assert.equal(order.status, status);
+        assert.ok(order.createdAt instanceof Date);
+    }
+
+    for (let i = 1; i < orders.length; i++) {
+        assert.ok(
+            orders[i - 1].createdAt >= orders[i].createdAt
+        );
+    }
+});

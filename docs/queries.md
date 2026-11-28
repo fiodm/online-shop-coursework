@@ -101,6 +101,7 @@ FOR UPDATE;
 Для отримання пов'язаної інформації використовуються зв'язки між таблицями.
 
 ## 8. Аналітика продажів за товарами
+**Бізнес-питання:** Які товари продаються найкраще та який дохід приносить кожен товар?
 
 У файлі `src/queries.js` реалізовано аналітичний запит для визначення кількості проданих товарів і загального доходу.
 
@@ -130,9 +131,51 @@ ORDER BY revenue DESC NULLS LAST;
 
 Запит дозволяє визначити найприбутковіші товари магазину, включаючи товари без продажів.
 
+Приклад фактичного результату виконання запиту:
+
+| Товар | Продано одиниць | Дохід |
+|---|---:|---:|
+| Ноутбук Lenovo | 2 | 51998.00 |
+| Навушники JBL | 1 | 2499.00 |
+| Смартфон Samsung | 0 | 0.00 |
+
+
 ## 9. Аналітика продажів за категоріями
 
+**Бізнес-питання:** Які категорії товарів приносять найбільший дохід і скільки товарів та замовлень припадає на кожну категорію?
+
 У файлі `src/queries.js` реалізовано аналітичний запит із використанням CTE (Common Table Expression).
+
+```sql
+WITH category_sales AS (
+    SELECT
+        c.id AS category_id,
+        c.name AS category_name,
+        COUNT(DISTINCT p.id)::INTEGER AS products_sold,
+        COUNT(DISTINCT o.id)::INTEGER AS orders_count,
+        SUM(oi.quantity)::INTEGER AS units_sold,
+        SUM(oi.quantity * oi."unitPrice")::DECIMAL(12, 2) AS revenue
+    FROM "Category" c
+    JOIN "Product" p
+        ON p."categoryId" = c.id
+    JOIN "OrderItem" oi
+        ON oi."productId" = p.id
+    JOIN "Order" o
+        ON o.id = oi."orderId"
+    GROUP BY c.id, c.name
+    HAVING SUM(oi.quantity) > 0
+)
+SELECT
+    category_id,
+    category_name,
+    products_sold,
+    orders_count,
+    units_sold,
+    revenue
+FROM category_sales
+WHERE revenue > 0
+ORDER BY revenue DESC;
+```
 
 Для формування результатів використовуються:
 
@@ -145,6 +188,14 @@ ORDER BY revenue DESC NULLS LAST;
 - ORDER BY — сортування категорій за доходом.
 
 Запит дозволяє порівнювати продажі та дохід різних категорій товарів.
+
+Приклад фактичного результату виконання запиту:
+
+| Категорія | Товарів із продажами | Кількість замовлень | Продано одиниць | Дохід |
+|---|---:|---:|---:|---:|
+| Електроніка | 1 | 2 | 2 | 51998.00 |
+| Аксесуари | 1 | 1 | 1 | 2499.00 |
+
 
 ## 10. Вибірка товарів із фільтрацією та пагінацією
 
